@@ -172,6 +172,7 @@ private:
     void drawIgnitionFlash(M5Canvas& canvas, bool byteSwap) const;
     void drawSmokeWisps(M5Canvas& canvas, bool byteSwap) const;
     void drawMicroSparks(M5Canvas& canvas) const;
+    void renderPixelated(SceneContext& ctx, uint16_t* dstBuf, uint16_t dstW, uint16_t dstH, bool byteSwap);
 
     void spawnMicroSpark(float cx, float cy, bool ignitionBurst);
     void spawnSmokeWisp(float cx, float cy);
@@ -242,6 +243,7 @@ private:
     float      prevBuoyX_;
     float      tiltWindX_;
     float      burnGravityMul_;
+    uint32_t   blowOutAccumMs_;
 };
 
 } // namespace scene

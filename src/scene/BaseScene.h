@@ -20,6 +20,10 @@ namespace audio {
 class SoundEffectPlayer;
 }
 
+namespace render {
+class PixelRenderTarget;
+}
+
 namespace scene {
 
 /**
@@ -33,6 +37,8 @@ struct SceneContext {
     atmosphere::FireBreathingController* breathing;
     atmosphere::FireLightingSystem*      lighting;
     audio::SoundEffectPlayer*            sfx;
+    render::PixelRenderTarget*           pixelTarget;
+    bool                                 pixelMode;    // 全局像素渲染模式（默认 false，长按 BtnA 切换）
     uint16_t                             screenWidth;
     uint16_t                             screenHeight;
 

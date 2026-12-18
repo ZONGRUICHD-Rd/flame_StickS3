@@ -80,6 +80,15 @@ public:
      */
     RegionalHeat regionalBedHeat() const;
 
+    /**
+     * @brief 只读查询灰烬列与独立炭块状态（供 PixelRenderer 消费）
+     */
+    bool getColumnState(size_t colIdx, float& outAshH, float& outGlow, int8_t& outBias) const;
+    bool getChunkState(size_t idx, float& outX, float& outY, float& outW, float& outH,
+                       float& outEmber, float& outAsh, uint8_t& outSeed, bool& outBuried) const;
+    inline static constexpr size_t colCount() { return EMBER_BED_COLS; }
+    inline static constexpr size_t chunkCount() { return kMaxEmberChunks; }
+
 private:
     struct BedColumn {
         float   ashHeight;     // 灰烬堆积高度（像素）[0..maxAshHeightPx]

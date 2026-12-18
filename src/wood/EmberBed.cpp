@@ -518,4 +518,38 @@ RegionalHeat EmberBed::regionalBedHeat() const {
     return out;
 }
 
+bool EmberBed::getColumnState(size_t colIdx, float& outAshH, float& outGlow, int8_t& outBias) const {
+    if (colIdx >= EMBER_BED_COLS) {
+        return false;
+    }
+    outAshH = cols_[colIdx].ashHeight;
+    outGlow = cols_[colIdx].glowIntensity;
+    outBias = cols_[colIdx].contourBias;
+    return true;
+}
+
+bool EmberBed::getChunkState(size_t idx,
+                             float& outX,
+                             float& outY,
+                             float& outW,
+                             float& outH,
+                             float& outEmber,
+                             float& outAsh,
+                             uint8_t& outSeed,
+                             bool& outBuried) const {
+    if (idx >= kMaxEmberChunks || !chunks_[idx].active) {
+        return false;
+    }
+    const EmberChunk& c = chunks_[idx];
+    outX      = c.x;
+    outY      = c.y;
+    outW      = c.width;
+    outH      = c.height;
+    outEmber  = c.emberLevel;
+    outAsh    = c.ashCoverage;
+    outSeed   = c.variationSeed;
+    outBuried = c.buried;
+    return true;
+}
+
 } // namespace wood

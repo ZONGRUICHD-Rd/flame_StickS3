@@ -29,3 +29,10 @@ static constexpr int    VIBR_PIN           = 0;
 static constexpr int    VIBR_PWM_CHANNEL   = 2;
 static constexpr int    VIBR_PWM_FREQ      = 10000;
 static constexpr int    VIBR_PWM_BITS      = 8;
+
+// 全局像素渲染放大倍率配置（运行时长按 BtnA 在普通模式 <-> 像素模式间全局切换）：
+//   2 = 2x 整数最近邻放大（横屏 120x68 / 竖屏 68x120，精致像素风）
+//   3 = 3x 整数最近邻放大（横屏 80x45  / 竖屏 45x80 ，经典复古大像素）
+#ifndef PIXEL_RENDER_SCALE
+#define PIXEL_RENDER_SCALE 2
+#endif

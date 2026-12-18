@@ -13,7 +13,8 @@ enum class SceneMode : uint8_t {
     CANDLE        = 2, // 竖屏蜡烛（135x240, rotation=0）
     SPIRIT_BURNER = 3, // Phase 6B 酒精灯（135x240, rotation=0）
     MINI_FORGE    = 4, // Phase 6C 微型锻炉（240x135, rotation=1）
-    COUNT         = 5,
+    SPARKLER      = 5, // Sparkler Mode P1 仙女棒（135x240, rotation=0）
+    COUNT         = 6,
 };
 
 /**
@@ -31,7 +32,8 @@ public:
               BaseScene* matchstickScene,
               BaseScene* candleScene = nullptr,
               BaseScene* spiritBurnerScene = nullptr,
-              BaseScene* miniForgeScene = nullptr);
+              BaseScene* miniForgeScene = nullptr,
+              BaseScene* sparklerScene = nullptr);
 
     bool selectMode(SceneMode mode, uint16_t displayWidth, uint16_t displayHeight);
     SceneMode nextAvailableMode() const;

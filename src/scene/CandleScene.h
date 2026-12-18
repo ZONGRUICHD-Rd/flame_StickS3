@@ -43,6 +43,8 @@ public:
     inline CandleState state() const { return candle_.state; }
 
 private:
+    friend class CandlePixelRenderer;
+
     void initCandleEntity(bool autoIgnite);
     void updateStateMachine(uint32_t dtMs, float soundAct);
     void updateWaxAndPool(float realDtSec, float lifeDtSec, float soundAct);
@@ -98,6 +100,7 @@ private:
     float                buoyY_;
     float                prevBuoyX_;
     float                tiltWindX_;
+    uint32_t             blowOutAccumMs_;
 };
 
 } // namespace scene

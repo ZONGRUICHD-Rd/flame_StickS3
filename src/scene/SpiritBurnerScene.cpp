@@ -1,4 +1,5 @@
 #include "SpiritBurnerScene.h"
+#include "SpiritBurnerPixelRenderer.h"
 #include "../config.h"
 #include "../flame/FlameEngine.h"
 #include "../flame/FlamePalette.h"
@@ -242,6 +243,13 @@ void SpiritBurnerScene::update(SceneContext& ctx, uint32_t dtMs) {
     tiltWindX_ = clampf(dBuoyX * 14.0f, -72.0f, 72.0f);
 
     const float soundAct = (ctx.sound != nullptr) ? ctx.sound->activity() : 0.0f;
+
+    // 酒精灯燃烧轻柔白噪音（代码保持打开）
+    if (ctx.sfx != nullptr &&
+        (state_ == SpiritState::BURNING || state_ == SpiritState::IGNITION)) {
+        const float ambVol = clampf(0.10f + flameIntensity_ * 0.10f, 0.10f, 0.20f);
+        ctx.sfx->play(audio::SoundEffect::FORGE_AMBIENT, ambVol);
+    }
     // D4 长时间运行防护：安全累加防溢出
     if (stateElapsedMs_ < 3600000u) {
         stateElapsedMs_ += dtMs;
@@ -1649,6 +1657,21 @@ void SpiritBurnerScene::render(SceneContext& ctx) {
     if (frameBuf == nullptr || dstW == 0u || dstH == 0u) return;
 
     const bool byteSwapped = ctx.engine->palette().byteSwap();
+
+    // P4 酒精灯原生像素艺术渲染（与 Normal Renderer 完全独立，共享同一份模拟状态）
+    if (ctx.pixelMode && ctx.pixelTarget != nullptr) {
+        constexpr uint8_t kPixelScale = (PIXEL_RENDER_SCALE == 3) ? 3u : 2u;
+        SpiritBurnerPixelRenderer::render(*ctx.pixelTarget,
+                                          frameBuf,
+                                          dstW,
+                                          dstH,
+                                          kPixelScale,
+                                          byteSwapped,
+                                          *ctx.engine,
+                                          *this);
+        return;
+    }
+
     const float bgLit = clampf(firelight_.intensity * firelight_.flicker, 0.0f, 1.12f);
 
     // 清爽深冷黑背景（D3：与共享 firelight_ 同源同步的微弱冷蓝环境微光，克制不抢主体）

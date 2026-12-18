@@ -112,6 +112,8 @@ public:
     void onBtnAClick(SceneContext& ctx) override;
     void onBtnBHold(SceneContext& ctx) override;
 
+    friend class MiniForgePixelRenderer;
+
 private:
     void initWorkpiece();
     void initHammer();

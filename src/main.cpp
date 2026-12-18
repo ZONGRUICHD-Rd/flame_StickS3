@@ -8,12 +8,14 @@
 #include "atmosphere/FireBreathingController.h"
 #include "atmosphere/FireLightingSystem.h"
 #include "audio/SoundEffectPlayer.h"
+#include "render/PixelRenderTarget.h"
 #include "scene/SceneManager.h"
 #include "scene/FireplaceScene.h"
 #include "scene/MatchstickScene.h"
 #include "scene/CandleScene.h"
 #include "scene/SpiritBurnerScene.h"
 #include "scene/MiniForgeScene.h"
+#include "scene/SparklerScene.h"
 
 namespace {
 
@@ -27,12 +29,14 @@ static interaction::FireStateController    gFireCtrl;
 static atmosphere::FireBreathingController gBreathing;
 static atmosphere::FireLightingSystem      gLighting;
 static audio::SoundEffectPlayer            gSfxPlayer;
+static render::PixelRenderTarget           gPixelTarget;
 
 static scene::FireplaceScene               gFireplaceScene;
 static scene::MatchstickScene              gMatchstickScene;
 static scene::CandleScene                  gCandleScene;
 static scene::SpiritBurnerScene            gSpiritBurnerScene;
 static scene::MiniForgeScene               gMiniForgeScene;
+static scene::SparklerScene                gSparklerScene;
 static scene::SceneManager                 gSceneManager;
 static scene::SceneContext                 gSceneCtx{};
 
@@ -155,8 +159,14 @@ static void switchToMode(scene::SceneMode mode) {
 }
 
 static void handleButtons() {
-    if (M5.BtnA.wasClicked()) {
-        // BtnA 交互路由：壁炉模式添柴 / 火柴模式换柴与点燃 / 蜡烛模式重置状态
+    if (M5.BtnA.wasHold()) {
+        // BtnA 长按：全局切换 普通渲染模式 <-> 精致像素渲染模式（默认普通模式）
+        gSceneCtx.pixelMode = !gSceneCtx.pixelMode;
+        if (gSceneCtx.sfx != nullptr) {
+            gSceneCtx.sfx->play(audio::SoundEffect::CAP_CLINK, 0.65f);
+        }
+    } else if (M5.BtnA.wasClicked()) {
+        // BtnA 单击：各模式专属交互
         gSceneManager.handleBtnAClick();
     }
 
@@ -215,8 +225,10 @@ void setup() {
     gSceneCtx.sound     = &gSoundAnalyzer;
     gSceneCtx.fireCtrl  = &gFireCtrl;
     gSceneCtx.breathing = &gBreathing;
-    gSceneCtx.lighting  = &gLighting;
-    gSceneCtx.sfx       = &gSfxPlayer;
+    gSceneCtx.lighting    = &gLighting;
+    gSceneCtx.sfx         = &gSfxPlayer;
+    gSceneCtx.pixelTarget = &gPixelTarget;
+    gSceneCtx.pixelMode   = false; // 默认普通渲染模式，长按 BtnA 切换像素模式
     syncScreenGravityFromImu();
 
     gSceneManager.init(gSceneCtx,
@@ -224,7 +236,8 @@ void setup() {
                        &gMatchstickScene,
                        &gCandleScene,
                        &gSpiritBurnerScene,
-                       &gMiniForgeScene);
+                       &gMiniForgeScene,
+                       &gSparklerScene);
 
     // 默认启动进入横屏壁炉模式（用户随时可用 BtnB 切换模式）
     switchToMode(scene::SceneMode::FIREPLACE);

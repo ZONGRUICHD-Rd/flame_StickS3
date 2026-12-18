@@ -1,4 +1,6 @@
 #include "CandleScene.h"
+#include "CandlePixelRenderer.h"
+#include "../audio/SoundEffectPlayer.h"
 #include "../config.h"
 #include "../flame/FlameEngine.h"
 #include "../flame/FlamePalette.h"
@@ -6,6 +8,7 @@
 #include "../interaction/AmbientSoundAnalyzer.h"
 #include "../atmosphere/FireBreathingController.h"
 #include "../atmosphere/FireLightingSystem.h"
+#include "../render/PixelRenderTarget.h"
 #include <Arduino.h>
 #include <math.h>
 #include <string.h>
@@ -88,7 +91,8 @@ CandleScene::CandleScene()
       buoyX_(0.0f),
       buoyY_(-1.0f),
       prevBuoyX_(0.0f),
-      tiltWindX_(0.0f) {
+      tiltWindX_(0.0f),
+      blowOutAccumMs_(0u) {
     memset(drips_, 0, sizeof(drips_));
     // 适度提升烛火灵动感（保持瘦长柔和形态同时减少阻尼滞后）
     baseFlameCfg_.velocity.upwardSpeed   = static_cast<int16_t>((static_cast<int32_t>(baseFlameCfg_.velocity.upwardSpeed) * 110) / 100);
@@ -584,14 +588,16 @@ void CandleScene::spawnWaxDrip() {
 }
 
 void CandleScene::updateWaxDrips(float realDtSec, float lifeDtSec) {
-    // 1. 依据蜡池发育度与温度克制触发新蜡液
+    // 1. 依据蜡池发育度、温度与设备倾角触发新蜡液（倾斜时低侧蜡池溢出，明显加速滴下蜡泪）
+    const float tiltMag = fabsf(gravX_);
+    const bool  tiltedPour = (tiltMag > 0.25f) && (candle_.meltPoolLevel > 0.14f) && (candle_.waxTemperature > 0.22f);
     if (candle_.state == CandleState::BURNING &&
-        candle_.meltPoolLevel > 0.32f &&
-        candle_.waxTemperature > 0.36f) {
-        nextDripTimerSec_ -= lifeDtSec;
+        ((candle_.meltPoolLevel > 0.32f && candle_.waxTemperature > 0.36f) || tiltedPour)) {
+        const float tiltRateBoost = (tiltMag > 0.22f) ? (1.0f + clampf((tiltMag - 0.22f) * 4.5f, 0.0f, 3.5f)) : 1.0f;
+        nextDripTimerSec_ -= lifeDtSec * tiltRateBoost;
         if (nextDripTimerSec_ <= 0.0f) {
             spawnWaxDrip();
-            const float tiltSpeedup = 1.0f - clampf(fabsf(gravX_) * 0.32f, 0.0f, 0.35f);
+            const float tiltSpeedup = 1.0f - clampf(tiltMag * 0.55f, 0.0f, 0.55f);
             nextDripTimerSec_ = randFloat(cfg_.dripMinIntervalSec, cfg_.dripMaxIntervalSec) * tiltSpeedup;
         }
     }
@@ -867,6 +873,29 @@ void CandleScene::update(SceneContext& ctx, uint32_t dtMs) {
 
     const float soundAct = (ctx.sound != nullptr) ? ctx.sound->activity() : 0.0f;
     const float swayNorm = (ctx.breathing != nullptr) ? ctx.breathing->params().tipSwayNorm : 0.0f;
+
+    // 麦克风交互深化：持续大风吹气可直接吹灭烛火（轻吹则仅摇曳）
+    if (candle_.state == CandleState::BURNING && soundAct > 0.62f) {
+        blowOutAccumMs_ += dtMs;
+        if (blowOutAccumMs_ >= 420u) {
+            blowOutAccumMs_ = 0u;
+            candle_.state = CandleState::EXTINGUISHING;
+            stateElapsedMs_ = 0u;
+            candle_.wickGlow = 0.72f;
+            if (ctx.sfx != nullptr) {
+                ctx.sfx->play(audio::SoundEffect::MATCH_WHOOSH_OUT, 0.72f);
+            }
+        }
+    } else {
+        blowOutAccumMs_ = 0u;
+    }
+
+    // 蜡烛燃烧轻柔白噪音（代码保持打开，由半双工仲裁自动与麦克风协调）
+    if (ctx.sfx != nullptr &&
+        (candle_.state == CandleState::BURNING || candle_.state == CandleState::IGNITION)) {
+        const float ambVol = clampf(0.12f + candle_.flameIntensity * 0.10f, 0.10f, 0.22f);
+        ctx.sfx->play(audio::SoundEffect::FIRE_AMBIENT, ambVol);
+    }
 
     // 低频推进液态蜡池微动相位与方向性高光水平偏移（平滑跟随火焰摆动与重力偏转，绝不跳动）
     poolShimmerPhaseQ8_ += static_cast<int32_t>((46u * dtMs) / 1000u);
@@ -1491,6 +1520,20 @@ void CandleScene::render(SceneContext& ctx) {
     }
 
     const bool byteSwapped = ctx.engine->palette().byteSwap();
+
+    // P3 蜡烛原生像素艺术渲染（与 Normal Renderer 完全独立，共享同一份模拟状态）
+    if (ctx.pixelMode && ctx.pixelTarget != nullptr) {
+        constexpr uint8_t kPixelScale = (PIXEL_RENDER_SCALE == 3) ? 3u : 2u;
+        CandlePixelRenderer::render(*ctx.pixelTarget,
+                                    frameBuf,
+                                    dstW,
+                                    dstH,
+                                    kPixelScale,
+                                    byteSwapped,
+                                    *ctx.engine,
+                                    *this);
+        return;
+    }
     const float surfaceLight = (ctx.lighting != nullptr) ? ctx.lighting->state().surfaceLighting : 0.85f;
     const float flameGlow    = (ctx.lighting != nullptr) ? ctx.lighting->state().flameGlow       : 0.85f;
 

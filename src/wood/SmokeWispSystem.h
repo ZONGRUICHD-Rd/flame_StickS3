@@ -46,6 +46,22 @@ public:
      */
     void draw(M5Canvas& canvas, bool byteSwap) const;
 
+    inline bool getWispState(size_t idx, float& outX, float& outY, float& outW,
+                             float& outAlphaNorm, uint8_t& outSeed) const {
+        if (idx >= kMaxWisps || !wisps_[idx].active || wisps_[idx].maxLifeMs == 0u) {
+            return false;
+        }
+        const float age = static_cast<float>(wisps_[idx].lifeMs) / static_cast<float>(wisps_[idx].maxLifeMs);
+        const float env = (age < 0.2f) ? (age / 0.2f) : (1.0f - (age - 0.2f) / 0.8f);
+        if (env <= 0.08f) return false;
+        outX         = wisps_[idx].x;
+        outY         = wisps_[idx].y;
+        outW         = wisps_[idx].width;
+        outAlphaNorm = env * (static_cast<float>(wisps_[idx].baseAlpha) / 90.0f);
+        outSeed      = wisps_[idx].driftSeed;
+        return true;
+    }
+
 private:
     struct Wisp {
         float    x, y;

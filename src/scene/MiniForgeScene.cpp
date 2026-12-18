@@ -1,4 +1,5 @@
 #include "MiniForgeScene.h"
+#include "MiniForgePixelRenderer.h"
 #include "../config.h"
 #include "../flame/FlameEngine.h"
 #include "../flame/FlamePalette.h"
@@ -544,16 +545,20 @@ void MiniForgeScene::update(SceneContext& ctx, uint32_t dtMs) {
     bedGlowLevel_ = fuelModel_.emberIntensity();
 
     const float soundAct = (ctx.sound != nullptr) ? ctx.sound->activity() : 0.0f;
+    // 麦克风交互深化：吹气模拟风箱鼓风，短暂提升炭火亮度与工件热输入
+    const float bellowBoost = (soundAct > 0.25f) ? clampf((soundAct - 0.25f) * 0.55f, 0.0f, 0.38f) : 0.0f;
+    bedGlowLevel_ = clampf(bedGlowLevel_ + bellowBoost * 0.65f, 0.0f, 1.0f);
+
     atmosphere::FireBreathParams bp{};
     if (ctx.breathing != nullptr) {
-        ctx.breathing->update(dtMs, interaction::FireMode::GENTLE, soundAct * 0.35f);
+        ctx.breathing->update(dtMs, interaction::FireMode::GENTLE, soundAct * 0.55f);
         bp = ctx.breathing->params();
     } else {
         bp.flameEnergy = bp.brightnessFactor = bp.heightFactor = bp.heatFactor = bp.glowFactor = 1.0f;
     }
 
-    // 3. 推进独立 MetalThermalModel（受 ForgeHeatOutput 耦合）
-    updateWorkpiece(dtSec, heatOut, bp.heatFactor);
+    // 3. 推进独立 MetalThermalModel（受 ForgeHeatOutput 与鼓风增温耦合）
+    updateWorkpiece(dtSec, heatOut, bp.heatFactor + bellowBoost * 0.45f);
 
     // 4. 更新铁锤半圆弧状态机并消费单次撞击事件
     updateHammer(dtMs);
@@ -1117,6 +1122,20 @@ void MiniForgeScene::render(SceneContext& ctx) {
     if (frameBuf == nullptr || dstW == 0u || dstH == 0u) return;
 
     const bool byteSwapped = ctx.engine->palette().byteSwap();
+
+    // P5 锻造炉原生像素艺术渲染（与 Normal Renderer 完全独立，共享同一份模拟状态）
+    if (ctx.pixelMode && ctx.pixelTarget != nullptr) {
+        constexpr uint8_t kPixelScale = (PIXEL_RENDER_SCALE == 3) ? 3u : 2u;
+        MiniForgePixelRenderer::render(*ctx.pixelTarget,
+                                       frameBuf,
+                                       dstW,
+                                       dstH,
+                                       kPixelScale,
+                                       byteSwapped,
+                                       *ctx.engine,
+                                       *this);
+        return;
+    }
 
     // 1. 先完整清空整帧缓冲（彻底消除 drawBackgroundGlow 未覆盖的屏幕上方锤子与火星残影）
     memset(frameBuf, 0, static_cast<size_t>(dstW) * static_cast<size_t>(dstH) * sizeof(uint16_t));

@@ -1,11 +1,14 @@
 #include "SceneManager.h"
+#include "../config.h"
+#include "../flame/FlameEngine.h"
+#include "../render/PixelRenderTarget.h"
 #include <Arduino.h>
 
 namespace scene {
 
 SceneManager::SceneManager()
     : ctx_(nullptr),
-      scenes_{nullptr, nullptr, nullptr, nullptr, nullptr},
+      scenes_{nullptr, nullptr, nullptr, nullptr, nullptr, nullptr},
       activeScene_(nullptr),
       activeMode_(SceneMode::FIREPLACE),
       lastWidth_(0u),
@@ -16,13 +19,15 @@ void SceneManager::init(SceneContext& ctx,
                         BaseScene* matchstickScene,
                         BaseScene* candleScene,
                         BaseScene* spiritBurnerScene,
-                        BaseScene* miniForgeScene) {
+                        BaseScene* miniForgeScene,
+                        BaseScene* sparklerScene) {
     ctx_ = &ctx;
     scenes_[static_cast<uint8_t>(SceneMode::FIREPLACE)]     = fireplaceScene;
     scenes_[static_cast<uint8_t>(SceneMode::MATCHSTICK)]    = matchstickScene;
     scenes_[static_cast<uint8_t>(SceneMode::CANDLE)]        = candleScene;
     scenes_[static_cast<uint8_t>(SceneMode::SPIRIT_BURNER)] = spiritBurnerScene;
     scenes_[static_cast<uint8_t>(SceneMode::MINI_FORGE)]    = miniForgeScene;
+    scenes_[static_cast<uint8_t>(SceneMode::SPARKLER)]      = sparklerScene;
     activeScene_ = nullptr;
     activeMode_  = SceneMode::FIREPLACE;
     lastWidth_   = 0u;
@@ -37,6 +42,7 @@ uint8_t SceneManager::preferredRotationForMode(SceneMode mode) {
         case SceneMode::MATCHSTICK:
         case SceneMode::CANDLE:
         case SceneMode::SPIRIT_BURNER:
+        case SceneMode::SPARKLER:
         default:
             return 0u; // 竖屏 135x240
     }
@@ -133,6 +139,30 @@ void SceneManager::update(uint32_t dtMs) {
 void SceneManager::render() {
     if (ctx_ != nullptr && activeScene_ != nullptr) {
         activeScene_->render(*ctx_);
+
+        // 全局像素模式：6 个场景均已具备原生像素艺术渲染，保留后处理回退仅作未来扩展兜底
+        if (ctx_->pixelMode &&
+            activeMode_ != SceneMode::FIREPLACE &&
+            activeMode_ != SceneMode::MATCHSTICK &&
+            activeMode_ != SceneMode::CANDLE &&
+            activeMode_ != SceneMode::SPIRIT_BURNER &&
+            activeMode_ != SceneMode::MINI_FORGE &&
+            activeMode_ != SceneMode::SPARKLER &&
+            ctx_->pixelTarget != nullptr &&
+            ctx_->canvas != nullptr) {
+            uint16_t* frameBuf = static_cast<uint16_t*>(ctx_->canvas->getBuffer());
+            const uint16_t w   = static_cast<uint16_t>(ctx_->canvas->width());
+            const uint16_t h   = static_cast<uint16_t>(ctx_->canvas->height());
+            const bool swapped = (ctx_->engine != nullptr) ? ctx_->engine->palette().byteSwap() : true;
+            if (frameBuf != nullptr && w > 0u && h > 0u) {
+                constexpr uint8_t kPixelScale = (PIXEL_RENDER_SCALE == 3) ? 3u : 2u;
+                const render::PixelPaletteStyle palStyle =
+                    (activeMode_ == SceneMode::SPIRIT_BURNER)
+                        ? render::PixelPaletteStyle::SPIRIT_BLUE
+                        : render::PixelPaletteStyle::WARM_FIRE;
+                ctx_->pixelTarget->pixelizeFrameInPlace(frameBuf, w, h, kPixelScale, swapped, palStyle);
+            }
+        }
     }
 }
 

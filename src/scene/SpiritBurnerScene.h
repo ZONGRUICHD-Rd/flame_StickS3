@@ -24,6 +24,7 @@ enum class SpiritState : uint8_t {
  * BtnA：开启 / 关闭酒精灯（开启执行点燃过渡，关闭自然缩小熄灭）。
  */
 class SpiritBurnerScene : public BaseScene {
+    friend class SpiritBurnerPixelRenderer;
 public:
     SpiritBurnerScene();
 
@@ -36,6 +37,8 @@ public:
     void onOrientationChanged(SceneContext& ctx, uint16_t width, uint16_t height) override;
     void onBtnAClick(SceneContext& ctx) override;
     void onBtnBHold(SceneContext& ctx) override;
+
+    friend class SpiritBurnerPixelRenderer;
 
 private:
     static constexpr size_t kVolumeLutSize = 32;

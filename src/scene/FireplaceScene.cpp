@@ -1,4 +1,5 @@
 #include "FireplaceScene.h"
+#include "FireplacePixelRenderer.h"
 #include "../config.h"
 #include "../interaction/AmbientSoundAnalyzer.h"
 #include "../audio/SoundEffectPlayer.h"
@@ -532,6 +533,48 @@ void FireplaceScene::render(SceneContext& ctx) {
     const float emberLight = static_cast<float>(
         static_cast<uint32_t>(bedHeat.leftQ8) + static_cast<uint32_t>(bedHeat.centerQ8) + static_cast<uint32_t>(bedHeat.rightQ8)
     ) / (3.0f * 255.0f);
+
+    // P2 壁炉原生像素渲染模式（与 Normal Renderer 完全独立，共享同一份模拟状态）
+    if (ctx.pixelMode && ctx.pixelTarget != nullptr) {
+        constexpr uint8_t kPixelScale = (PIXEL_RENDER_SCALE == 3) ? 3u : 2u;
+        const float buoyX = ctx.imuReady ? -ctx.gravityX : 0.0f;
+        const float buoyY = ctx.imuReady ? -ctx.gravityY : -1.0f;
+        FireplacePixelRenderer::render(*ctx.pixelTarget,
+                                       frameBuf,
+                                       dstW,
+                                       dstH,
+                                       kPixelScale,
+                                       byteSwapped,
+                                       *ctx.engine,
+                                       woodLifecycle_,
+                                       config_.enableSparks ? &sparkSystem_ : nullptr,
+                                       surfLight,
+                                       emberLight,
+                                       buoyX,
+                                       buoyY);
+        return;
+    }
+
+    // P2 壁炉原生像素渲染模式（与 Normal Renderer 完全独立，共享同一份模拟状态）
+    if (ctx.pixelMode && ctx.pixelTarget != nullptr) {
+        constexpr uint8_t kPixelScale = (PIXEL_RENDER_SCALE == 3) ? 3u : 2u;
+        const float buoyX = ctx.imuReady ? -ctx.gravityX : 0.0f;
+        const float buoyY = ctx.imuReady ? -ctx.gravityY : -1.0f;
+        FireplacePixelRenderer::render(*ctx.pixelTarget,
+                                       frameBuf,
+                                       dstW,
+                                       dstH,
+                                       kPixelScale,
+                                       byteSwapped,
+                                       *ctx.engine,
+                                       woodLifecycle_,
+                                       config_.enableSparks ? &sparkSystem_ : nullptr,
+                                       surfLight,
+                                       emberLight,
+                                       buoyX,
+                                       buoyY);
+        return;
+    }
 
     // 1. 动态环境光与火焰外部光晕背景层 + 克制炉膛耐火砖内壁与余烬微光积灰底床
     if (config_.enableAmbientGlow && ctx.lighting != nullptr) {

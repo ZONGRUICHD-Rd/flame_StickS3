@@ -119,6 +119,9 @@ public:
     inline const AshParticleSystem& ashSystem() const { return ashSystem_; }
     inline const WoodFragmentSystem& fragmentSystem() const { return fragmentSystem_; }
     inline const FuelSupplyModel& fuelSupply() const { return fuelSupply_; }
+    inline const SmokeWispSystem& smokeSystem() const { return smokeSystem_; }
+    inline const WoodLog* logs() const { return logs_; }
+    inline static constexpr size_t maxLogs() { return MAX_WOOD_LOGS; }
 
 private:
     uint32_t nextRand();

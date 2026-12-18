@@ -7,6 +7,10 @@
 #include "../atmosphere/FireBreathingController.h"
 #include "../atmosphere/FireLightingSystem.h"
 #include "../audio/SoundEffectPlayer.h"
+#include "../render/PixelRenderTarget.h"
+#include "../render/PixelPalette.h"
+#include "../render/PixelColorMapper.h"
+#include "../render/PixelGeometry.h"
 #include <math.h>
 #include <string.h>
 
@@ -107,7 +111,8 @@ MatchstickScene::MatchstickScene()
       buoyY_(-1.0f),
       prevBuoyX_(0.0f),
       tiltWindX_(0.0f),
-      burnGravityMul_(1.0f) {
+      burnGravityMul_(1.0f),
+      blowOutAccumMs_(0u) {
     memset(zones_, 0, sizeof(zones_));
     memset(sparks_, 0, sizeof(sparks_));
     memset(smoke_, 0, sizeof(smoke_));
@@ -328,9 +333,9 @@ float MatchstickScene::sampleBendOffsetX(float u) const {
         return 0.0f;
     }
 
-    const float span = clampf((frontU + 0.04f - uc) / 0.76f, 0.0f, 1.0f);
-    const float curve = powf(span, 1.55f) * 11.5f;
-    const float sWave = sinf(span * 4.2f) * bendScurveBias_ * 3.8f;
+    const float span = clampf((frontU + 0.04f - uc) / 0.50f, 0.0f, 1.0f);
+    const float curve = powf(span, 1.32f) * 18.0f;
+    const float sWave = sinf(span * 4.2f) * bendScurveBias_ * 4.5f;
     return bendDirSign_ * bendStrength_ * charFactor * (curve + sWave);
 }
 
@@ -917,16 +922,34 @@ void MatchstickScene::update(SceneContext& ctx, uint32_t dtMs) {
     if (ctx.shakeTriggered) {
         extinguishByShake(ctx);
     }
-    // 真实火柴燃烧规律：正立(gravY≈+1) 1.0x，横握(gravY≈0) ~1.35x，倒持(gravY≈-1) ~2.25x
+    // 真实火柴燃烧规律：正立(gravY≈+1) 1.0x，横握(gravY≈0) ~1.45x，倒持(gravY≈-1) ~3.60x（火焰顺木杆上窜明显加快）
     if (gravY_ >= 0.70f) {
         burnGravityMul_ = 1.0f;
     } else if (gravY_ >= 0.0f) {
-        burnGravityMul_ = 1.0f + (0.70f - gravY_) * 0.50f;
+        burnGravityMul_ = 1.0f + (0.70f - gravY_) * 0.64f;
     } else {
-        burnGravityMul_ = 1.35f + clampf(-gravY_, 0.0f, 1.0f) * 0.90f;
+        burnGravityMul_ = 1.45f + clampf(-gravY_, 0.0f, 1.0f) * 2.15f;
     }
 
     const float soundAct = (ctx.sound != nullptr) ? ctx.sound->activity() : 0.0f;
+
+    // 麦克风交互深化：持续大风吹气直接吹灭火柴（轻吹仅摇曳）
+    if ((state_ == MatchstickState::BURNING || state_ == MatchstickState::IGNITION) && soundAct > 0.60f) {
+        blowOutAccumMs_ += dtMs;
+        if (blowOutAccumMs_ >= 360u) {
+            blowOutAccumMs_ = 0u;
+            extinguishByShake(ctx);
+        }
+    } else {
+        blowOutAccumMs_ = 0u;
+    }
+
+    // 火柴燃烧轻柔白噪音（代码保持打开）
+    if (ctx.sfx != nullptr &&
+        (state_ == MatchstickState::BURNING || state_ == MatchstickState::IGNITION)) {
+        const float ambVol = (state_ == MatchstickState::IGNITION) ? 0.22f : 0.16f;
+        ctx.sfx->play(audio::SoundEffect::FIRE_AMBIENT, ambVol);
+    }
 
     updateReigniteTransition(ctx, dtMs);
     updateStateMachine(dtMs);
@@ -1660,6 +1683,222 @@ void MatchstickScene::drawMicroSparks(M5Canvas& canvas) const {
     }
 }
 
+void MatchstickScene::renderPixelated(SceneContext& ctx,
+                                      uint16_t* dstBuf,
+                                      uint16_t dstW,
+                                      uint16_t dstH,
+                                      bool byteSwap) {
+    if (ctx.pixelTarget == nullptr) {
+        return;
+    }
+    render::PixelRenderTarget& pixelTarget_ = *ctx.pixelTarget;
+#if PIXEL_RENDER_SCALE == 3
+    constexpr uint16_t kLogW  = 45u;
+    constexpr uint16_t kLogH  = 80u;
+    constexpr uint8_t  kScale = 3u;
+#else
+    constexpr uint16_t kLogW  = 68u;
+    constexpr uint16_t kLogH  = 120u;
+    constexpr uint8_t  kScale = 2u;
+#endif
+
+    pixelTarget_.configure(kLogW, kLogH, kScale);
+    auto packCol = [byteSwap](uint8_t r, uint8_t g, uint8_t b) -> uint16_t {
+        const uint16_t c = flame::FlamePalette::rgb565(r, g, b);
+        return byteSwap ? flame::FlamePalette::swap16(c) : c;
+    };
+
+    // 有限精致像素调色板（高对比、分层清晰、无抗锯齿灰边）
+    const uint16_t colBgDeep      = packCol(6, 20, 26);    // 深冷暗夜青黑
+    const uint16_t colGlowFar     = packCol(18, 28, 30);   // 极淡暖晕外层
+    const uint16_t colGlowMid     = packCol(42, 34, 24);   // 柔和暗暖晕中层
+    const uint16_t colGlowNear    = packCol(74, 46, 22);   // 近焰暖晕内层
+
+    const uint16_t colFlameEdge   = packCol(234, 92, 14);  // 火焰外沿橙红（微火星用）
+    const uint16_t colFlameYellow = packCol(255, 218, 20); // 火焰亮黄（微火星用）
+
+    const uint16_t colWoodLight   = packCol(242, 226, 178);// 木杆亮面（受光）
+    const uint16_t colWoodShade   = packCol(186, 152, 98); // 木杆暗面（阴影）
+    const uint16_t colWoodToast   = packCol(122, 68, 34);  // 预热烘烤褐
+    const uint16_t colWoodChar    = packCol(36, 18, 12);   // 不可逆焦黑炭化
+    const uint16_t colWoodEmber   = packCol(196, 48, 16);  // 暗红余烬点
+
+    const uint16_t colHeadRaw     = packCol(158, 44, 34);  // 未燃暗红火柴头
+    const uint16_t colHeadRawDark = packCol(98, 24, 20);   // 火柴头阴影
+    const uint16_t colHeadHot     = packCol(246, 118, 32); // 引燃红橙热点
+    const uint16_t colHeadChar    = packCol(32, 14, 10);   // 烧黑炭化头
+
+    const uint16_t colSmokeDim    = packCol(42, 56, 62);   // 淡像素烟
+    const uint16_t colSmokeMid    = packCol(74, 86, 92);   // 中像素烟
+
+    const float invScale = 1.0f / static_cast<float>(kScale);
+    const int32_t pw = static_cast<int32_t>(kLogW);
+    const int32_t ph = static_cast<int32_t>(kLogH);
+
+    // 1. 背景 + 复用 Foundation 绘制克制的 3 级像素环境暖光
+    pixelTarget_.clear(colBgDeep);
+    float frontX = topX_, frontY = topY_;
+    computeBurnFrontPos(frontX, frontY);
+    const float glowPower = clampf(glowScale_ * (reigniting_ ? matchVisAlpha_ : 1.0f), 0.0f, 1.15f);
+    const float gx = (frontX + buoyX_ * 14.0f) * invScale;
+    const float gy = (frontY + buoyY_ * 16.0f + matchShiftY_) * invScale;
+    const float maxR = (28.0f + glowPower * 18.0f) * (2.0f / static_cast<float>(kScale));
+    render::PixelColorMapper::drawPixelWarmGlow(pixelTarget_, gx, gy, maxR, glowPower,
+                                                colGlowFar, colGlowMid, colGlowNear);
+
+    // 2. 低分辨率像素烟雾（错落像素小团，避免僵硬方柱）
+    for (size_t i = 0; i < kMaxSmokeWisps; ++i) {
+        const SmokeWisp& w = smoke_[i];
+        if (!w.active || w.maxLifeMs == 0u) continue;
+        const float age = static_cast<float>(w.lifeMs) / static_cast<float>(w.maxLifeMs);
+        const float env = (age < 0.2f) ? (age / 0.2f) : (1.0f - (age - 0.2f) / 0.8f);
+        if (env <= 0.12f) continue;
+
+        const int32_t sx = static_cast<int32_t>(lroundf(w.x * invScale));
+        const int32_t sy = static_cast<int32_t>(lroundf(w.y * invScale));
+        const uint16_t sCol = (env > 0.52f) ? colSmokeMid : colSmokeDim;
+        pixelTarget_.putPixel(sx, sy, sCol);
+        if (w.width > 4.0f && env > 0.35f) {
+            const int32_t ox = ((w.driftSeed & 1u) != 0u) ? 1 : -1;
+            pixelTarget_.putPixel(sx + ox, sy, colSmokeDim);
+            pixelTarget_.putPixel(sx, sy - 1, colSmokeDim);
+        }
+    }
+
+    // 3. 复用 Foundation 绘制 5 阶分层像素火焰（直接读取 FlameEngine::field() 唯一模拟温度场）
+    if (state_ != MatchstickState::UNLIT && !reigniting_ && ctx.engine != nullptr) {
+        const render::PixelPalette flamePal = render::PixelPalette::makeWarmFlame5(byteSwap);
+        render::PixelColorMapper::renderFlameField5(pixelTarget_, ctx.engine->field(), flamePal);
+    }
+
+    // 4. 专用像素几何火柴木杆与火柴头（法向等厚栅格化，任意角度台阶规律、宽度恒定、零断点）
+    if (matchVisAlpha_ > 0.15f) {
+        // 先将两端点量化对齐到逻辑像素网格中心，确保规则 Bresenham 类均匀阶梯，消除不规则断节
+        const float topPx = roundf(topX_ * invScale);
+        const float topPy = roundf((topY_ + matchShiftY_) * invScale);
+        const float botPx = roundf(botX_ * invScale);
+        const float botPy = roundf((botY_ + matchShiftY_) * invScale);
+
+        const float dx = botPx - topPx;
+        const float dy = botPy - topPy;
+        const float len = sqrtf(dx * dx + dy * dy);
+        if (len >= 1.0f) {
+            const float invLen = 1.0f / len;
+            const float tx = dx * invLen;
+            const float ty = dy * invLen;
+            // 杆身单位法向量（垂直于木杆方向，确保任意斜率下视觉厚度恒定）
+            const float nx = -ty;
+            const float ny =  tx;
+
+            // 根据内部像素分辨率选取合适且恒定的法向半宽（68x120 约 3.2px，45x80 约 2.2px）
+            const float baseHalfW = (kScale == 2u) ? 1.62f : 1.12f;
+            const float charHalfW = (kScale == 2u) ? 1.12f : 0.86f;
+
+            // 计算包含弯曲偏移在内的紧凑包围盒（放宽至 24px 防止强卷曲被裁剪）
+            const float maxBendPad = 24.0f * invScale + baseHalfW + 2.0f;
+            const int32_t minX = static_cast<int32_t>(floorf(((topPx < botPx) ? topPx : botPx) - maxBendPad));
+            const int32_t maxX = static_cast<int32_t>(ceilf (((topPx > botPx) ? topPx : botPx) + maxBendPad));
+            const int32_t minY = static_cast<int32_t>(floorf(((topPy < botPy) ? topPy : botPy) - baseHalfW - 2.0f));
+            const int32_t maxY = static_cast<int32_t>(ceilf (((topPy > botPy) ? topPy : botPy) + baseHalfW + 2.0f));
+
+            const uint16_t colWoodMid = packCol(220, 194, 142); // 木材主体中调（清晰区分受光亮面与暗面）
+
+            for (int32_t py = minY; py <= maxY; ++py) {
+                if (py < 0 || py >= ph) continue;
+                const float relY = static_cast<float>(py) - topPy;
+                for (int32_t px = minX; px <= maxX; ++px) {
+                    if (px < 0 || px >= pw) continue;
+                    const float relX = static_cast<float>(px) - topPx;
+
+                    // 沿杆投影长度 sAlong 与沿法向有符号距离 fw
+                    const float sAlong = relX * tx + relY * ty;
+                    if (sAlong < -0.5f || sAlong > len + 0.5f) continue;
+
+                    const float u = clampf(sAlong * invLen, 0.0f, 1.0f);
+                    const float bendOffset = sampleBendOffsetX(u) * invScale;
+                    const float adjRelX = relX - bendOffset;
+                    const float fwExact = adjRelX * nx + relY * ny;
+
+                    float zPre = 0.0f, zChar = 0.0f, zHeat = 0.0f, zEmb = 0.0f, bL = 0.0f, bR = 0.0f;
+                    sampleZoneState(u, zPre, zChar, zHeat, zEmb, bL, bR);
+
+                    const float halfW = (zChar > 0.50f) ? charHalfW : baseHalfW;
+                    if (fabsf(fwExact) > halfW) continue;
+
+                    // 归一化法向位置 [-1=左侧受光亮面 .. +1=右侧阴影暗面]，严格使用有限像素色阶（无模糊）
+                    const float wNorm = fwExact / (halfW > 0.1f ? halfW : 1.0f);
+                    const int32_t grainIdx = static_cast<int32_t>(sAlong * 0.55f) + static_cast<int32_t>(matchSeed_ & 7u);
+                    const bool subtleGrain = ((grainIdx % 5) == 0);
+
+                    uint16_t pixCol = colWoodMid;
+                    if (zChar > 0.45f) {
+                        pixCol = colWoodChar;
+                        if (zEmb > 0.42f && fabsf(wNorm) < 0.45f && (((px + py + static_cast<int32_t>(matchSeed_)) & 3) == 0)) {
+                            pixCol = colWoodEmber;
+                        }
+                    } else if (zPre > 0.35f) {
+                        pixCol = (wNorm > 0.25f) ? colWoodChar : ((wNorm < -0.35f) ? colWoodShade : colWoodToast);
+                    } else {
+                        if (wNorm < -0.36f) {
+                            pixCol = colWoodLight;
+                        } else if (wNorm > 0.34f) {
+                            pixCol = colWoodShade;
+                        } else {
+                            pixCol = subtleGrain ? colWoodShade : colWoodMid;
+                        }
+                    }
+
+                    pixelTarget_.putPixel(px, py, pixCol);
+                }
+            }
+        }
+
+        // 火柴头清晰像素轮廓（严格绑定到量化后的顶端与卷曲偏移，与杆身无缝连接）
+        const int32_t hx = static_cast<int32_t>(lroundf(topPx + sampleBendOffsetX(0.0f) * invScale));
+        const int32_t hy = static_cast<int32_t>(lroundf(topPy)) - 1;
+        uint16_t hMain = colHeadRaw;
+        uint16_t hDark = colHeadRawDark;
+        if (headCharLevel_ > 0.55f) {
+            hMain = colHeadChar;
+            hDark = colHeadChar;
+        } else if (state_ == MatchstickState::IGNITION && headHotspotLevel_ > 0.35f) {
+            hMain = colHeadHot;
+            hDark = colHeadRaw;
+        }
+
+        if (kScale == 2u) {
+            // 5x5 切角圆润像素火柴头
+            pixelTarget_.drawHLine(hx - 1, hy - 2, 3, hMain);
+            pixelTarget_.drawHLine(hx - 2, hy - 1, 5, hMain);
+            pixelTarget_.drawHLine(hx - 2, hy,     4, hMain);
+            pixelTarget_.putPixel (hx + 2, hy,        hDark);
+            pixelTarget_.drawHLine(hx - 1, hy + 1, 3, hDark);
+            if (headCharLevel_ > 0.55f && emberHeat_ > 0.35f) {
+                pixelTarget_.putPixel(hx, hy, colWoodEmber);
+            }
+        } else {
+            // 3x3 紧凑像素火柴头
+            pixelTarget_.drawHLine(hx - 1, hy - 1, 3, hMain);
+            pixelTarget_.drawHLine(hx - 1, hy,     2, hMain);
+            pixelTarget_.putPixel (hx + 1, hy,        hDark);
+            pixelTarget_.putPixel (hx,     hy + 1,    hDark);
+        }
+    }
+
+    // 5. 稀疏微火星（单像素亮橙/金黄点）
+    for (size_t i = 0; i < kMaxMicroSparks; ++i) {
+        const MicroSpark& s = sparks_[i];
+        if (!s.active) continue;
+        const int32_t sx = static_cast<int32_t>(lroundf(s.x * invScale));
+        const int32_t sy = static_cast<int32_t>(lroundf(s.y * invScale));
+        const float fade = 1.0f - (static_cast<float>(s.lifeMs) / static_cast<float>(s.maxLifeMs + 1u));
+        pixelTarget_.putPixel(sx, sy, (fade > 0.5f) ? colFlameYellow : colFlameEdge);
+    }
+
+    // 6. 严格整数倍最近邻放大至 135x240 目标帧缓冲（绝无平滑模糊）
+    pixelTarget_.presentNearest(dstBuf, dstW, dstH);
+}
+
 void MatchstickScene::render(SceneContext& ctx) {
     if (ctx.canvas == nullptr || ctx.engine == nullptr) {
         return;
@@ -1674,6 +1913,12 @@ void MatchstickScene::render(SceneContext& ctx) {
     }
 
     const bool byteSwapped = ctx.engine->palette().byteSwap();
+
+    // 运行时全局像素模式（长按 BtnA 切换，默认普通渲染模式）
+    if (ctx.pixelMode && ctx.pixelTarget != nullptr) {
+        renderPixelated(ctx, frameBuf, dstW, dstH, byteSwapped);
+        return;
+    }
 
     // 1. 背景 + 跟随燃烧前沿移动的局部暖光
     uint16_t glowStartY = dstH;

@@ -71,6 +71,17 @@ public:
         return p;
     }
 
+    inline bool getSparkState(size_t idx, float& outX, float& outY, float& outFade, uint8_t& outSize) const {
+        if (idx >= MAX_SPARKS || (sparks_[idx].flags & kFlagActive) == 0u || sparks_[idx].maxLife == 0u) {
+            return false;
+        }
+        outX    = static_cast<float>(sparks_[idx].xQ8) / 256.0f;
+        outY    = static_cast<float>(sparks_[idx].yQ8) / 256.0f;
+        outFade = 1.0f - static_cast<float>(sparks_[idx].life) / static_cast<float>(sparks_[idx].maxLife);
+        outSize = sparks_[idx].size;
+        return (outFade > 0.02f);
+    }
+
 private:
     struct Spark {
         int32_t  xQ8;        // 位置 X（Q8.8 像素）
