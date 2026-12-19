@@ -38,13 +38,13 @@ uint8_t SceneManager::preferredRotationForMode(SceneMode mode) {
     switch (mode) {
         case SceneMode::FIREPLACE:
         case SceneMode::MINI_FORGE:
-            return 1u; // 横屏 240x135
+            return 0u; // Cardputer Adv rotation 0 已是横屏 240x135
         case SceneMode::MATCHSTICK:
         case SceneMode::CANDLE:
         case SceneMode::SPIRIT_BURNER:
         case SceneMode::SPARKLER:
         default:
-            return 0u; // 竖屏 135x240
+            return 1u; // 顺时针转 90° 后的竖屏 135x240
     }
 }
 

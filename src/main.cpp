@@ -1,4 +1,4 @@
-#include <M5Unified.h>
+#include <M5Cardputer.h>
 #include <esp_log.h>
 #include <math.h>
 #include "config.h"
@@ -45,7 +45,7 @@ static uint32_t gLastLoopUs  = 0;
 static uint32_t gLastFrameUs = 0;
 
 // ─────────────────────────────────────────────────────────────
-//  IMU 50 Hz 重力感知（不再切屏，而是将真实重力映射到当前屏幕坐标系，
+//  IMU 50 Hz 重力感知（将真实重力映射到当前屏幕坐标系，
 //  驱动火焰方向、燃烧速率、火星与烟气飘升方向）
 // ─────────────────────────────────────────────────────────────
 static bool     gImuReady        = false;
@@ -57,6 +57,15 @@ static uint32_t gImuPollAccumMs  = 0u;
 static float    gLastLinG        = 0.0f;
 static uint32_t gShakeCooldownMs = 0u;
 static bool     gPendingShake    = false;
+
+struct HoldKey {
+    bool     down       = false;
+    bool     holdFired  = false;
+    uint32_t pressedMs  = 0;
+};
+
+static HoldKey gBtnA{};
+static HoldKey gBtnB{};
 
 static inline float clampf(float v, float lo, float hi) {
     return (v < lo) ? lo : ((v > hi) ? hi : v);
@@ -71,27 +80,29 @@ static void syncScreenGravityFromImu() {
         return;
     }
 
-    // StickS3 IMU 硬件轴向映射至当前显示旋转方向 (rotation 0..3) 的屏幕坐标系：
-    // 屏幕 +X = 向右，屏幕 +Y = 向下（正向握持时 gravityX≈0, gravityY≈+1）
+    // Cardputer Adv BMI270（官方轴向图，屏幕朝向使用者、rotation 0 横屏）：
+    //   X+ 指向屏幕右侧，Y+ 指向屏幕上方，Z+ 穿出屏幕。
+    // 加速度计在轴朝上时读数为正。屏幕坐标系：+X 向右，+Y 向下。
+    // 正向握持时 gravityX≈0, gravityY≈+1。
     float gx = 0.0f;
     float gy = 1.0f;
     const uint8_t rot = static_cast<uint8_t>(M5.Display.getRotation()) & 3u;
     switch (rot) {
-        case 0u: // 竖屏 135x240（火柴 / 蜡烛）
-            gx = -gAccY;
-            gy = -gAccX;
-            break;
-        case 1u: // 横屏 240x135（壁炉）
+        case 0u: // 横屏 240x135，键盘朝下
             gx = -gAccX;
             gy =  gAccY;
             break;
-        case 2u: // 倒竖屏
+        case 1u: // 竖屏 135x240，由横屏顺时针转 90°
             gx =  gAccY;
             gy =  gAccX;
             break;
-        case 3u: // 倒横屏
+        case 2u: // 倒横屏
             gx =  gAccX;
             gy = -gAccY;
+            break;
+        case 3u: // 倒竖屏
+            gx = -gAccY;
+            gy = -gAccX;
             break;
     }
 
@@ -158,23 +169,56 @@ static void switchToMode(scene::SceneMode mode) {
                              static_cast<uint16_t>(M5.Display.height()));
 }
 
+static bool readBtnADown() {
+    const auto& keys = M5Cardputer.Keyboard.keysState();
+    return keys.enter || keys.space || M5.BtnA.isPressed();
+}
+
+static bool readBtnBDown() {
+    return M5Cardputer.Keyboard.keysState().tab;
+}
+
+static void updateHoldKey(HoldKey& key, bool down, uint32_t nowMs, uint32_t holdMs,
+                          bool& clicked, bool& held) {
+    if (down && !key.down) {
+        key.down      = true;
+        key.holdFired = false;
+        key.pressedMs = nowMs;
+    } else if (down && key.down && !key.holdFired && (nowMs - key.pressedMs) >= holdMs) {
+        key.holdFired = true;
+        held = true;
+    } else if (!down && key.down) {
+        if (!key.holdFired) {
+            clicked = true;
+        }
+        key.down      = false;
+        key.holdFired = false;
+    }
+}
+
 static void handleButtons() {
-    if (M5.BtnA.wasHold()) {
-        // BtnA 长按：全局切换 普通渲染模式 <-> 精致像素渲染模式（默认普通模式）
+    const uint32_t nowMs = millis();
+    bool btnAClicked = false;
+    bool btnAHeld    = false;
+    bool btnBClicked = false;
+    bool btnBHeld    = false;
+
+    updateHoldKey(gBtnA, readBtnADown(), nowMs, BTN_A_HOLD_MS, btnAClicked, btnAHeld);
+    updateHoldKey(gBtnB, readBtnBDown(), nowMs, BTN_B_HOLD_MS, btnBClicked, btnBHeld);
+
+    if (btnAHeld) {
+        // 长按：全局切换 普通渲染模式 <-> 精致像素渲染模式（默认普通模式）
         gSceneCtx.pixelMode = !gSceneCtx.pixelMode;
         if (gSceneCtx.sfx != nullptr) {
             gSceneCtx.sfx->play(audio::SoundEffect::CAP_CLINK, 0.65f);
         }
-    } else if (M5.BtnA.wasClicked()) {
-        // BtnA 单击：各模式专属交互
+    } else if (btnAClicked) {
         gSceneManager.handleBtnAClick();
     }
 
-    if (M5.BtnB.wasHold()) {
-        // BtnB 长按：壁炉模式切换 1x / 15x 生命周期速率
+    if (btnBHeld) {
         gSceneManager.handleBtnBHold();
-    } else if (M5.BtnB.wasClicked()) {
-        // BtnB 单击：按顺序切换 壁炉 -> 火柴 -> 蜡烛(就绪后自动加入) 模式
+    } else if (btnBClicked) {
         const scene::SceneMode nextMode = gSceneManager.nextAvailableMode();
         switchToMode(nextMode);
     }
@@ -192,11 +236,11 @@ void setup() {
     auto cfg = M5.config();
     cfg.serial_baudrate = 0;    // 禁止 M5Unified 自动初始化串口
     cfg.internal_spk    = true; // 开启内置扬声器能力，由 SoundEffectPlayer 与麦克风严格半双工互斥管理
-    M5.begin(cfg);
+    cfg.internal_mic    = true;
+    cfg.internal_imu    = true;
+    M5Cardputer.begin(cfg, true);
     M5.Display.setBrightness(SYSTEM_BRIGHTNESS);
     M5.Display.setRotation(scene::SceneManager::preferredRotationForMode(scene::SceneMode::FIREPLACE));
-    M5.BtnA.setHoldThresh(600);
-    M5.BtnB.setHoldThresh(800);
 
     // 初始化 IMU 用于真实重力物理感知（火焰方向、燃烧速率、烟气飘升）
     gImuReady = M5.Imu.isEnabled();
@@ -228,7 +272,7 @@ void setup() {
     gSceneCtx.lighting    = &gLighting;
     gSceneCtx.sfx         = &gSfxPlayer;
     gSceneCtx.pixelTarget = &gPixelTarget;
-    gSceneCtx.pixelMode   = false; // 默认普通渲染模式，长按 BtnA 切换像素模式
+    gSceneCtx.pixelMode   = false; // 默认普通渲染模式，长按 Enter / Space / G0 切换像素模式
     syncScreenGravityFromImu();
 
     gSceneManager.init(gSceneCtx,
@@ -239,7 +283,7 @@ void setup() {
                        &gMiniForgeScene,
                        &gSparklerScene);
 
-    // 默认启动进入横屏壁炉模式（用户随时可用 BtnB 切换模式）
+    // 默认启动进入横屏壁炉模式（Tab 切换模式；竖屏模式请顺时针旋转机身）
     switchToMode(scene::SceneMode::FIREPLACE);
 
     const uint32_t nowUs = micros();
@@ -255,7 +299,7 @@ void loop() {
     }
 
     // 1. 音频采集、半双工音效状态、IMU 重力/甩动感知与按键轮询
-    M5.update();
+    M5Cardputer.update();
     handleButtons();
     gSfxPlayer.update(loopDtMs);
     gSoundAnalyzer.update(loopDtMs);
