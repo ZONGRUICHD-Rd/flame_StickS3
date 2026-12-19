@@ -1,0 +1,7 @@
+.pio/
+flame-cardputer-adv-factory.bin
+
+.vscode/
+compile_commands.json
+*.pyc
+__pycache__/

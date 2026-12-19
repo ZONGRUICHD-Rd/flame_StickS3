@@ -3,13 +3,13 @@ setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
 echo ========================================================
-echo   Flame StickS3 (ESP32-S3) M5Burner Firmware Merger
+echo   Flame Cardputer Adv (ESP32-S3) Firmware Merger
 echo ========================================================
 
-set "ENV_NAME=m5stack-sticks3"
+set "ENV_NAME=m5stack-cardputer-adv"
 set "BUILD_DIR=.pio\build\%ENV_NAME%"
 set "OUT_BIN=%~1"
-if "%OUT_BIN%"=="" set "OUT_BIN=flame-factory.bin"
+if "%OUT_BIN%"=="" set "OUT_BIN=flame-cardputer-adv-factory.bin"
 
 set "BOOTLOADER=%BUILD_DIR%\bootloader.bin"
 set "PARTITIONS=%BUILD_DIR%\partitions.bin"
@@ -59,10 +59,6 @@ if exist "%USERPROFILE%\.platformio\penv\Scripts\esptool.exe" (
     set "ESPTOOL_CMD="%USERPROFILE%\.platformio\penv\Scripts\esptool.exe""
     goto found_esptool
 )
-if exist "%USERPROFILE%\.platformio\penv\Scripts\python.exe" if exist "%USERPROFILE%\.platformio\packages\tool-esptoolpy\esptool.py" (
-    set "ESPTOOL_CMD="%USERPROFILE%\.platformio\penv\Scripts\python.exe" "%USERPROFILE%\.platformio\packages\tool-esptoolpy\esptool.py""
-    goto found_esptool
-)
 python -m esptool version >nul 2>nul
 if %errorlevel%==0 (
     set "ESPTOOL_CMD=python -m esptool"
@@ -98,7 +94,7 @@ for %%A in ("%OUT_BIN%") do set "BIN_SIZE=%%~zA"
 echo.
 echo ========================================================
 echo   [SUCCESS] Created: %OUT_BIN% (!BIN_SIZE! bytes)
-echo   M5Burner Flash Offset: 0x0000
+echo   Flash Offset: 0x0000
 echo ========================================================
 endlocal
 exit /b 0

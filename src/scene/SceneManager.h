@@ -8,12 +8,12 @@ namespace scene {
  * @brief 支持的场景模式（BtnB 单击按顺序循环切换）
  */
 enum class SceneMode : uint8_t {
-    FIREPLACE     = 0, // 横屏壁炉（240x135, rotation=1）
-    MATCHSTICK    = 1, // 竖屏火柴（135x240, rotation=0）
-    CANDLE        = 2, // 竖屏蜡烛（135x240, rotation=0）
-    SPIRIT_BURNER = 3, // Phase 6B 酒精灯（135x240, rotation=0）
-    MINI_FORGE    = 4, // Phase 6C 微型锻炉（240x135, rotation=1）
-    SPARKLER      = 5, // Sparkler Mode P1 仙女棒（135x240, rotation=0）
+    FIREPLACE     = 0, // 横屏壁炉（240x135, rotation=0）
+    MATCHSTICK    = 1, // 竖屏火柴（135x240, rotation=1）
+    CANDLE        = 2, // 竖屏蜡烛（135x240, rotation=1）
+    SPIRIT_BURNER = 3, // Phase 6B 酒精灯（135x240, rotation=1）
+    MINI_FORGE    = 4, // Phase 6C 微型锻炉（240x135, rotation=0）
+    SPARKLER      = 5, // Sparkler Mode P1 仙女棒（135x240, rotation=1）
     COUNT         = 6,
 };
 
